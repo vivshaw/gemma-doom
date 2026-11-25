@@ -11,3 +11,4 @@ checkpoints/
 .DS_Store
 _vizdoom.ini
 *.egg-info/
+demos/

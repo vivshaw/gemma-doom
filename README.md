@@ -15,22 +15,26 @@ Doom runs 35 tics/sec; the agent acts every `skip=4` tics (~8.8 decisions/sec, r
 - **Frame**: RGB24 at end of the step (160x120 default).
 - **Audio**: stereo int16 window covering the previous step's tics (5040x2 @ 44.1kHz with skip=4; resample to 16kHz mono at the LM stage).
 - **Text status**: privileged HUD line from game vars, e.g. `hp=83 armor=0 wpn=2 ammo=48 kills=1 items=0 secrets=0 dmg_out=12 dmg_in=0 tic=112/300`.
-- **Action**: one discrete combo from `gemma_doom/actions.py` (12 combat combos, 25-entry deathmatch set).
+- **Action**: per-step control surface for the LM (8 binaries + weapon slot, see "LM policy design"); the flat combo vocababs (12 combat / 25 deathmatch) remain for the CNN baseline and env replay tooling.
 
 Context budget estimate for E4B: ~200-400 tokens/step, window of 16-32 steps -> 4-15k tokens. Fits.
 
 ## LM policy design (Phase 1+)
 
-The context is one long autoregressive episode transcript, env-in-loop (ReAct pattern — env returns get appended, KV cache grows monotonically):
+The context is one long autoregressive episode transcript, env-in-loop (ReAct pattern - env returns get appended, KV cache grows monotonically):
 
 ```
-<|obs|>[image][audio]hp=83 ammo=48 kills=1 tic=112/300<|act|><a_atk_fwd><|obs|>...
+<|obs|>[image][audio]hp=83 ammo=48 kills=1 tic=112/300<|act|>fwd+tl+atk<|obs|>...
 ```
 
-- **Output head = the LM head itself**: ~10-25 new action tokens appended to the vocab (readable names for episode dumps). SFT is next-token CE on the action token; RL log-probs and entropy come straight from the softmax, so RLHF tooling (vLLM logprobs, sampling, LoRA weight swaps) works unchanged.
-- **Logit-mask to the action-token subset** during rollouts and logprob computation: no text parsing, no NOOP fallback path.
-- **One decode token per decision step** (~300 obs tokens prefilled in parallel). Fully autoregressive *across the episode*: `p(a_t)` conditions on all prior obs and actions, which is the state/memory. Decode length only grows if we add CoT/scratchpad later.
-- **PPO** adds a small value side-head on the final hidden state; **GRPO needs none** (policy = pure LM, group-relative advantages).
+- **Output head: a per-control surface (side head on the trunk), not action tokens.** 8 sigmoid neurons (forward, back, strafe_l, strafe_r, turn_l, turn_r, attack, use) + one 8-way weapon softmax (none + w1-w7). Rationale, validated on the demo corpus:
+  - Human Doom input is compositional 3-DOF: ~39% of demo steps hold 2+ simultaneous controls (strafe-running). Flat combo vocabs leak ~30% of steps; the per-control head has exact coverage by construction (conflict rate on the corpus: 0.01%).
+  - SFT = BCE on sigmoids + CE on the weapon slot. RL = factored Bernoulli x categorical policy (log-prob and entropy are sums - the same multi-binary head the original ViZDoom A2C used).
+  - **Zero decode tokens per decision step**: emission reads the trunk after the obs prefill. Realtime at skip=4 (114ms budget) becomes trivial; the only sequential cost is the prefill itself.
+  - Past actions stay in the transcript as plain text (`<|act|>fwd+tl+atk`), so the policy conditions on its own action history and the episode stays one growing AR sequence. No vocab surgery at all.
+  - Trade-offs: the model doesn't "speak" actions (no vLLM-logprob reuse for RL - fine, we own the rollout loop), and CoT, if added later, works by emitting thought tokens before the head reads the trunk.
+  - Future upgrade: continuous turn/strafe regression outputs (ViZDoom buttons accept analog values) -> mouse-precision aiming.
+- **PPO** adds a value head next to the control surface; **GRPO needs none** (group-relative advantages from parallel rollouts).
 - **LoRA-first**: rank 64-128 on LM layers + fully trainable modality projectors (Doom frames are far OOD for a web-trained vision encoder; projector adaptation is where grounding gets bought). Escalate to full FT only if BC plateaus or RL must move far from the init (try rank 128 first). LoRA also keeps trainer<->rollout weight syncs cheap and preserves base modality skills for the +/- text/audio ablations. MLX LoRA on the M5 Max for pipeline smoke tests; rented GPU for real runs.
 
 ## Plan
@@ -101,3 +105,12 @@ For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root 
 - `scripts/test_demo_replay.py`: end-to-end pipeline check (synthetic demo file -> parse -> quantize -> DoomEnv replay with movement/fire/turn/audio asserted).
 - Corpus: DSDA archive (speedruns), Compet-N (classic vanilla format - the parser-ready subset), co-op demos. doomworld.com and its API are behind Cloudflare (blocks scripted download) - grab zips manually or find a mirror; drop into a `demos/` dir. Replaying doom2.wad demos needs the user's `doom2.wad` + map/skill from the demo header.
 - Aux SFT loss idea: predict HUD numbers from the frame alone (visual grounding).
+
+## Demo corpus
+
+**In hand: `demos/ledlmps1`** (from ledlmps1.zip, Ledmeister's classicdoom.com collection): 96 vanilla v1.9 single-player demos, Doom 1/Ultimate Doom episodes 1-4, mostly skill 3. 182,491 tics = 86.9 min = **45,660 decision steps**. Parser: 96/96 clean. Per-control quantization: 0.01% conflicting steps; activation rates fwd 57.5%, strafe ~15%/side, attack 6.1%, use 2.5%; ~39% of steps hold 2+ simultaneous controls.
+
+Notes:
+- These are secrets/techniques demos: pacifist-style navigation, near-zero combat. Perfect traversal teacher; get Compet-N max runs / deathmatch demos later for combat behavior.
+- **Replay obs needs the matching IWAD**: these need Ultimate Doom `doom.wad` (E4M* demos = Ultimate specifically). Phase 3 targets doom2 maps - the pipeline is IWAD-agnostic; whichever IWADs you own determine which corpora to collect.
+- Corpus acquisition: doomworld/idgames is Cloudflare-walled against scripts - download packs by browser, drop zips in `demos/`, extract, parse.

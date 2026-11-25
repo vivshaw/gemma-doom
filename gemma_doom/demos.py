@@ -13,6 +13,8 @@ FORWARD_THRESHOLD = 12
 SIDE_THRESHOLD = 12
 TURN_THRESHOLD = 512
 
+CONTROLS = ("forward", "back", "strafe_l", "strafe_r", "turn_l", "turn_r", "attack", "use")
+
 
 @dataclass
 class DemoHeader:
@@ -240,6 +242,40 @@ def quantize_actions(demo, player=0, skip=4, action_set="combat"):
             loss += 1
         actions.append(idx)
     return actions, names, loss
+
+
+def quantize_controls(demo, player=0, skip=4):
+    tics = demo.player_tics(player)
+    steps = []
+    conflicts = 0
+    for i in range(0, len(tics), skip):
+        chunk = tics[i : i + skip]
+        forward = any(t.forward >= FORWARD_THRESHOLD for t in chunk)
+        back = any(t.forward <= -FORWARD_THRESHOLD for t in chunk)
+        strafe_l = any(t.side <= -SIDE_THRESHOLD for t in chunk)
+        strafe_r = any(t.side >= SIDE_THRESHOLD for t in chunk)
+        turn = sum(t.turn for t in chunk)
+        attack = any(t.attack for t in chunk)
+        use = any(t.use for t in chunk)
+        weapons = {t.weapon for t in chunk if t.weapon is not None}
+        turn_l = turn >= TURN_THRESHOLD
+        turn_r = turn <= -TURN_THRESHOLD
+        if (forward and back) or (turn_l and turn_r):
+            conflicts += 1
+        steps.append(
+            {
+                "forward": forward,
+                "back": back,
+                "strafe_l": strafe_l,
+                "strafe_r": strafe_r,
+                "turn_l": turn_l,
+                "turn_r": turn_r,
+                "attack": attack,
+                "use": use,
+                "weapon": sorted(weapons)[-1] + 1 if weapons else 0,
+            }
+        )
+    return steps, conflicts
 
 
 def demo_stats(demo, player=0, skip=4):

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+renders/
+checkpoints/
+*.pt
+*.bin
+*.lmp
+*.wad
+*.rec
+.DS_Store
+_vizdoom.ini
+*.egg-info/

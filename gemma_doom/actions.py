@@ -18,6 +18,8 @@ ACTION_COMBOS = [
     (Button.ATTACK, Button.MOVE_FORWARD),
     (Button.ATTACK, Button.TURN_LEFT),
     (Button.ATTACK, Button.TURN_RIGHT),
+    (Button.ATTACK, Button.TURN_LEFT, Button.MOVE_FORWARD),
+    (Button.ATTACK, Button.TURN_RIGHT, Button.MOVE_FORWARD),
 ]
 
 ACTION_NAMES = [
@@ -31,7 +33,10 @@ ACTION_NAMES = [
     "atk+fwd",
     "atk+tl",
     "atk+tr",
+    "atk+tl+fwd",
+    "atk+tr+fwd",
 ]
+
 
 DEATHMATCH_BUTTONS = [
     Button.MOVE_FORWARD,
@@ -78,3 +83,38 @@ ACTION_COMBOS_DEATHMATCH = [
     (Button.SELECT_WEAPON6,),
     (Button.SELECT_WEAPON7,),
 ]
+
+ACTION_NAMES_DEATHMATCH = [
+    "idle",
+    "fwd",
+    "back",
+    "strafe_l",
+    "strafe_r",
+    "tl",
+    "tr",
+    "tl+fwd",
+    "tr+fwd",
+    "use",
+    "use+fwd",
+    "atk",
+    "atk+fwd",
+    "atk+back",
+    "atk+strafe_l",
+    "atk+strafe_r",
+    "atk+tl",
+    "atk+tr",
+    "w1",
+    "w2",
+    "w3",
+    "w4",
+    "w5",
+    "w6",
+    "w7",
+]
+
+def canonical_combo(combo):
+    return tuple(sorted(combo, key=lambda b: b.value))
+
+
+CANONICAL_COMBAT = {canonical_combo(c): i for i, c in enumerate(ACTION_COMBOS)}
+CANONICAL_DEATHMATCH = {canonical_combo(c): i for i, c in enumerate(ACTION_COMBOS_DEATHMATCH)}

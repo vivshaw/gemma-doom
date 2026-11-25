@@ -15,7 +15,7 @@ Doom runs 35 tics/sec; the agent acts every `skip=4` tics (~8.8 decisions/sec, r
 - **Frame**: RGB24 at end of the step (160x120 default).
 - **Audio**: stereo int16 window covering the previous step's tics (5040x2 @ 44.1kHz with skip=4; resample to 16kHz mono at the LM stage).
 - **Text status**: privileged HUD line from game vars, e.g. `hp=83 armor=0 wpn=2 ammo=48 kills=1 items=0 secrets=0 dmg_out=12 dmg_in=0 tic=112/300`.
-- **Action**: one discrete combo from `gemma_doom/actions.py` (10 combat combos now; 25-entry deathmatch set ready).
+- **Action**: one discrete combo from `gemma_doom/actions.py` (12 combat combos, 25-entry deathmatch set).
 
 Context budget estimate for E4B: ~200-400 tokens/step, window of 16-32 steps -> 4-15k tokens. Fits.
 
@@ -72,6 +72,9 @@ For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root 
 
 ## Verified on this machine (ViZDoom 1.3.3, macOS arm64)
 
+- **Phase 1 mechanism works**: vanilla .lmp -> parse -> quantize -> self-replay through DoomEnv (movement, firing, turning, audio all asserted). Engine-level vanilla demo playback is rejected, self-replay is the design.
+- Vanilla demo format round-trips: v109 single + 2-player, v111 longtics, v2 old, 0x80 marker handling.
+
 - Audio buffer works natively: per-tic `(1260, 2)` int16 stereo @ 44.1kHz (= 44100/35). `SamplingRate` enum only supports 11025/22050/44100 -> resample yourself for 16kHz.
 - Per-tic stepping via `set_action` + `advance_action(1, True)` accumulates exact audio windows during frame-skip.
 - `save`/`load` game states exist but restore is **not byte-identical** (episode_time and screen differ). PPO doesn't care; GRPO-style state branching needs a determinism audit first.
@@ -89,7 +92,12 @@ For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root 
 
 ## Phase 1 notes (teacher data)
 
-- Corpus: DSDA archive (speedruns), Compet-N (classic), co-op/multiplayer demos, TAS. All need their source WADs.
-- `.lmp` ticcmd: buttons bitfield + signed forwardmove/sidemove/angleturn deltas, 35Hz; quantize deltas into our combo vocab.
-- Record fresh demos too: humans play via any port (demo = input log), or generate bot deathmatches in ViZDoom multiplayer.
+**Architecture (validated): demo -> parse -> quantize -> self-replay through DoomEnv.**
+
+- ViZDoom's engine **rejects vanilla .lmp playback** (`-playdemo` -> "Cannot play non-ViZDoom demos"). Doesn't matter: we replay demos ourselves by feeding the parsed ticcmds through `set_action`/`advance_action` while capturing obs.
+- Self-replay is *better* than faithful engine playback for training data: obs and dynamics come from the exact engine (ZDoom physics) the RL policy will face. Vanilla-vs-ZDoom desync only matters if the human's *plan* fails (player dies differently, gets stuck) - then the episode just ends and we keep the prefix.
+- Vanilla .lmp format (verified against chocolate-doom source, round-trip tested in `scripts/test_demo_parser.py`): 13-byte header (version/skill/episode/map + deathmatch/respawn/fast/nomonsters/consoleplayer + 4x playeringame), then per tic per active player: `forwardmove(signed), sidemove(signed), angleturn(1 byte <<8, 2 bytes for longtics v111), buttons`. `0x80` byte ends the stream. Buttons: attack=0x01, use=0x02, change=0x04, weapon = bits 3-5. Turn units: positive = left, 1280 = fast keyboard turn.
+- `gemma_doom/demos.py`: parser (vanilla versions 0-4/100-111 only; Boom-format demos later), quantizer to both action vocabs (thresholds: forward >= 12, turn >= 512/step, strafe >= 12; reports loss count for out-of-vocab motion), stats, writer.
+- `scripts/test_demo_replay.py`: end-to-end pipeline check (synthetic demo file -> parse -> quantize -> DoomEnv replay with movement/fire/turn/audio asserted).
+- Corpus: DSDA archive (speedruns), Compet-N (classic vanilla format - the parser-ready subset), co-op demos. doomworld.com and its API are behind Cloudflare (blocks scripted download) - grab zips manually or find a mirror; drop into a `demos/` dir. Replaying doom2.wad demos needs the user's `doom2.wad` + map/skill from the demo header.
 - Aux SFT loss idea: predict HUD numbers from the frame alone (visual grounding).

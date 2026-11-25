@@ -2,12 +2,30 @@ import os
 
 import numpy as np
 import vizdoom
-from vizdoom import DoomGame, Mode, ScreenFormat, ScreenResolution
+from vizdoom import Button, DoomGame, Mode, ScreenFormat, ScreenResolution
 
 from gemma_doom.actions import ACTION_COMBOS, ACTION_COMBOS_DEATHMATCH
 from gemma_doom.obs import Observation, STATUS_VARS, format_status, status_to_dict
 
 TICS_PER_SECOND = 35
+
+CONTROL_BUTTONS = [
+    Button.MOVE_FORWARD,
+    Button.MOVE_BACKWARD,
+    Button.MOVE_LEFT,
+    Button.MOVE_RIGHT,
+    Button.TURN_LEFT,
+    Button.TURN_RIGHT,
+    Button.ATTACK,
+    Button.USE,
+    Button.SELECT_WEAPON1,
+    Button.SELECT_WEAPON2,
+    Button.SELECT_WEAPON3,
+    Button.SELECT_WEAPON4,
+    Button.SELECT_WEAPON5,
+    Button.SELECT_WEAPON6,
+    Button.SELECT_WEAPON7,
+]
 
 
 class DoomEnv:
@@ -20,17 +38,33 @@ class DoomEnv:
         seed=None,
         action_set="combat",
         doom_game_path=None,
+        doom_map=None,
+        doom_skill=None,
+        episode_timeout=None,
     ):
         self.skip = skip
         self.audio_enabled = audio
         self.combos = ACTION_COMBOS if action_set == "combat" else ACTION_COMBOS_DEATHMATCH
-        self.buttons = sorted({b for combo in self.combos for b in combo}, key=lambda b: b.value)
 
         self.game = DoomGame()
-        cfg = os.path.join(vizdoom.scenarios_path, f"{scenario}.cfg")
-        self.game.load_config(cfg)
-        if doom_game_path is not None:
+        if scenario is None:
+            if doom_game_path is None:
+                raise ValueError("scenario=None requires doom_game_path")
             self.game.set_doom_game_path(doom_game_path)
+            if doom_map is not None:
+                self.game.set_doom_map(doom_map)
+            if doom_skill is not None:
+                self.game.set_doom_skill(doom_skill)
+            if episode_timeout is not None:
+                self.game.set_episode_timeout(episode_timeout)
+            self.buttons = list(CONTROL_BUTTONS)
+        else:
+            self.buttons = sorted({b for combo in self.combos for b in combo}, key=lambda b: b.value)
+            cfg = os.path.join(vizdoom.scenarios_path, f"{scenario}.cfg")
+            self.game.load_config(cfg)
+            if doom_game_path is not None:
+                self.game.set_doom_game_path(doom_game_path)
+
         self.game.set_window_visible(False)
         self.game.set_mode(Mode.PLAYER)
         self.game.set_screen_format(ScreenFormat.RGB24)
@@ -70,6 +104,9 @@ class DoomEnv:
     def step(self, action_index):
         combo = self.combos[action_index]
         command = [1 if b in combo else 0 for b in self.buttons]
+        return self.step_command(command)
+
+    def step_command(self, command):
         reward = 0.0
         if self.audio_enabled:
             self.game.set_action(command)

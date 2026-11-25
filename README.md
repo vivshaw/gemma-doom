@@ -108,6 +108,8 @@ For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root 
 
 ## Corpus plan
 
-Target: **Doom 2 vanilla-format demo packs** (DSDA / Compet-N) with combat-rich runs — the RL target is Doom 2 only. Acquisition: doomworld/idgames is Cloudflare-walled against scripts, so download packs by browser from dsdarchive.com, drop zips in `demos/`, extract, parse. Replaying demos needs `doom2.wad` in the repo root (GOG offline installer + `innoextract`) + map/skill from the demo header.
+Target: **Doom 2 vanilla-format demo packs** (DSDA / Compet-N) with combat-rich runs — the RL target is Doom 2 only. Acquisition: doomworld/idgames is Cloudflare-walled against scripts, so download packs by browser from dsdarchive.com, drop zips in `demos/`, extract, parse.
+
+`doom2.wad` (pristine v1.9, 14,604,584 bytes, from the GOG bundle's `dosdoom/base/doom2/DOOM2.WAD`) is in the repo root and verified in ViZDoom: MAP01 loads, renders, fires, and reports game vars. The GOG bundle also carries TNT/Plutonia/Master Levels/`iddm1` — future held-out-eval fodder, all doom2-engine. Replaying demos uses `doom_game_path` + map/skill from the demo header.
 
 The parser, per-control quantizer, and replay loop were validated end-to-end on a 96-demo Doom 1 pack (later removed): 96/96 parsed clean, 0.01% control conflicts, and the corpus profile that motivated the per-control head (~39% of steps hold 2+ simultaneous controls; flat combo vocababs leak ~30%).

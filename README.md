@@ -106,11 +106,8 @@ For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root 
 - Corpus: DSDA archive (speedruns), Compet-N (classic vanilla format - the parser-ready subset), co-op demos. doomworld.com and its API are behind Cloudflare (blocks scripted download) - grab zips manually or find a mirror; drop into a `demos/` dir. Replaying doom2.wad demos needs the user's `doom2.wad` + map/skill from the demo header.
 - Aux SFT loss idea: predict HUD numbers from the frame alone (visual grounding).
 
-## Demo corpus
+## Corpus plan
 
-**In hand: `demos/ledlmps1`** (from ledlmps1.zip, Ledmeister's classicdoom.com collection): 96 vanilla v1.9 single-player demos, Doom 1/Ultimate Doom episodes 1-4, mostly skill 3. 182,491 tics = 86.9 min = **45,660 decision steps**. Parser: 96/96 clean. Per-control quantization: 0.01% conflicting steps; activation rates fwd 57.5%, strafe ~15%/side, attack 6.1%, use 2.5%; ~39% of steps hold 2+ simultaneous controls.
+Target: **Doom 2 vanilla-format demo packs** (DSDA / Compet-N) with combat-rich runs — the RL target is Doom 2 only. Acquisition: doomworld/idgames is Cloudflare-walled against scripts, so download packs by browser from dsdarchive.com, drop zips in `demos/`, extract, parse. Replaying demos needs `doom2.wad` in the repo root (GOG offline installer + `innoextract`) + map/skill from the demo header.
 
-Notes:
-- These are secrets/techniques demos: pacifist-style navigation, near-zero combat. Perfect traversal teacher; get Compet-N max runs / deathmatch demos later for combat behavior.
-- **Replay obs needs the matching IWAD**: these need Ultimate Doom `doom.wad` (E4M* demos = Ultimate specifically). Phase 3 targets doom2 maps - the pipeline is IWAD-agnostic; whichever IWADs you own determine which corpora to collect.
-- Corpus acquisition: doomworld/idgames is Cloudflare-walled against scripts - download packs by browser, drop zips in `demos/`, extract, parse.
+The parser, per-control quantizer, and replay loop were validated end-to-end on a 96-demo Doom 1 pack (later removed): 96/96 parsed clean, 0.01% control conflicts, and the corpus profile that motivated the per-control head (~39% of steps hold 2+ simultaneous controls; flat combo vocababs leak ~30%).

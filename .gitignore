@@ -15,3 +15,4 @@ demos/
 data/
 data_analog/
 scripts/fetch_demos.py
+sft/

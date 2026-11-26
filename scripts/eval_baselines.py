@@ -33,10 +33,10 @@ def main():
 
     w = val[0]
     print(f"window materialization: frames {w.frames.shape} {w.frames.dtype}, "
-          f"audio {None if w.audio is None else w.audio.shape}, {len(w.statuses)} statuses, "
+          f"audio {None if w.audio is None else [len(a) for a in w.audio[:3]]}..., {len(w.statuses)} statuses, "
           f"{len(w.past_actions)} past actions, target '{w.target_action_text}'")
     assert w.frames.shape[0] == len(w.past_actions) + 1
-    assert w.audio is None or w.audio.shape[0] == w.frames.shape[0]
+    assert w.audio is None or (isinstance(w.audio, list) and len(w.audio) == w.frames.shape[0])
 
     for ablation in ("no_text", "no_audio", "video_only"):
         ds = SFTDataset(Path(args.sft) / "val.jsonl", ablation=ablation)

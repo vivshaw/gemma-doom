@@ -64,10 +64,11 @@ class ShardCache:
 
 
 class SFTDataset:
-    def __init__(self, jsonl_path, ablation="full", shard_cache=None):
+    def __init__(self, jsonl_path, ablation="full", shard_cache=None, audio_history=9):
         if ablation not in ABLATIONS:
             raise ValueError(f"ablation must be one of {ABLATIONS}")
         self.ablation = ablation
+        self.audio_history = audio_history
         self.records = [json.loads(line) for line in Path(jsonl_path).read_text().splitlines()]
         self.cache = shard_cache or ShardCache()
 
@@ -86,7 +87,13 @@ class SFTDataset:
         past_actions = [action_text(controls[s], weapons[s]) for s in context[:-1]]
         audio = None
         if self.ablation not in ("no_audio", "video_only"):
-            audio = np.stack([resample_mono(a) for a in arrays["audio"][context]])
+            h = self.audio_history
+            audio = []
+            for s in context:
+                lo = max(0, s - h + 1)
+                chunk = arrays["audio"][lo : s + 1]
+                merged = chunk if chunk.ndim == 2 else np.concatenate(chunk, axis=0)
+                audio.append(resample_mono(merged))
         if self.ablation in ("no_text", "video_only"):
             statuses = [""] * len(statuses)
         return Window(

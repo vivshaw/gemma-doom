@@ -74,6 +74,16 @@ Smoke test writes frames + wavs to `renders/` for eyeballing. PPO writes checkpo
 
 For full-map scenarios (Phase 3), drop a purchased `doom2.wad` in the repo root (gitignored) and pass `doom_game_path`; bundled scenarios use their own tiny WADs, no purchase needed.
 
+## Measured: Gemma 4 E4B-it (MPS bf16, transformers)
+
+- Processor: `Gemma4Processor(text, images, audio, videos)`; raw-text media markers: the 9-char image marker (both pipes) and `<|audio|>`; media token ids: image=258880, audio=258881 (runs expanded by the processor).
+- **266 image tokens per frame, invariant to resolution** (160x120, 320x240, 640x480 all identical) - 320x240 frames are free quality.
+- **25 audio tokens per second of 16kHz mono, linear** - per-step 114ms windows (3 tokens) are information-free, so the loader emits trailing ~1s of audio per step (~25 tokens). Full 16-step window = 5,411 tokens (~340/step).
+- Status line ~43 tokens, action text ~6 tokens.
+- Model (16GB, ~8B raw) loads to MPS in 5.2s; forward pass ~1,300 tok/s on MPS (5.1k-token window in ~4s) - rented CUDA will clear the Phase 4 realtime budgets; MPS alone is marginal at skip=8.
+- Training transcript: past steps render `[image][audio]status<|act|>action_text`; the target step ends on its obs tokens (no action token) - the per-control head reads the trunk's final hidden state. Output includes the KV cache (`cache`), so append-only serving works.
+- One cache gotcha: an aborted xet download leaves a dangling blob symlink that `snapshot_download` then silently "completes" without bytes - delete the dangling `blobs/*` symlink and re-download if weights are missing.
+
 ## Verified on this machine (ViZDoom 1.3.3, macOS arm64)
 
 - **Phase 1 mechanism works**: vanilla .lmp -> parse -> quantize -> self-replay through DoomEnv (movement, firing, turning, audio all asserted). Engine-level vanilla demo playback is rejected, self-replay is the design.

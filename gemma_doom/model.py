@@ -1,0 +1,112 @@
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from PIL import Image
+from peft import LoraConfig, get_peft_model
+from transformers import AutoModelForImageTextToText, AutoProcessor
+
+from gemma_doom.demos import CONTROLS
+
+N_CONTROLS = len(CONTROLS)
+N_WEAPON_CLASSES = 9
+HIDDEN = 2560
+
+LORA_TARGETS = r".*language_model.*(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
+IMAGE_MARKER = chr(60) + chr(124) + "image" + chr(124) + chr(62)
+AUDIO_MARKER = "<|audio|>"
+ACTION_TAG = "<|act|>"
+
+
+def window_to_text(window):
+    parts = []
+    for i, action in enumerate(window.past_actions):
+        parts.append(IMAGE_MARKER + AUDIO_MARKER + window.statuses[i])
+        parts.append(ACTION_TAG + action)
+    parts.append(IMAGE_MARKER + AUDIO_MARKER + window.statuses[-1])
+    return "".join(parts)
+
+
+class GemmaDoomPolicy(nn.Module):
+    def __init__(
+        self,
+        model_id="google/gemma-4-E4B-it",
+        device="mps",
+        lora_rank=64,
+        lora_alpha=128,
+        dtype=torch.bfloat16,
+    ):
+        super().__init__()
+        self.proc = AutoProcessor.from_pretrained(model_id)
+        base = AutoModelForImageTextToText.from_pretrained(model_id, dtype=dtype)
+        lora = LoraConfig(
+            r=lora_rank,
+            lora_alpha=lora_alpha,
+            lora_dropout=0.0,
+            bias="none",
+            target_modules=LORA_TARGETS,
+        )
+        self.model = get_peft_model(base, lora)
+        self.model.print_trainable_parameters()
+        self.control_head = nn.Sequential(nn.Linear(HIDDEN, 512), nn.GELU(), nn.Linear(512, N_CONTROLS))
+        self.weapon_head = nn.Sequential(nn.Linear(HIDDEN, 512), nn.GELU(), nn.Linear(512, N_WEAPON_CLASSES))
+        self.target_device = device
+        self.to(device)
+        self.control_head.float()
+        self.weapon_head.float()
+
+    def _heads(self, inputs, out):
+        h = out.hidden_states[-1]
+        am = inputs["attention_mask"]
+        idx = am.sum(dim=1) - 1
+        h_last = h[torch.arange(h.shape[0], device=h.device), idx].float()
+        return self.control_head(h_last), self.weapon_head(h_last)
+
+    def _run_window(self, window):
+        text = window_to_text(window)
+        images = [Image.fromarray(f) for f in window.frames]
+        audio = window.audio if window.audio is not None else None
+        inputs = self.proc(text=text, images=images, audio=audio, return_tensors="pt")
+        inputs = {k: v.to(self.target_device) for k, v in inputs.items()}
+        out = self.model(**inputs, output_hidden_states=True)
+        return inputs, out
+
+    def train_step(self, window):
+        ctrl_target = torch.tensor(
+            [np.asarray(window.target_controls)], dtype=torch.float32, device=self.target_device
+        )
+        wep_target = torch.tensor([window.target_weapon], dtype=torch.long, device=self.target_device)
+        inputs, out = self._run_window(window)
+        ctrl_logits, wep_logits = self._heads(inputs, out)
+        loss = F.binary_cross_entropy_with_logits(ctrl_logits, ctrl_target) + F.cross_entropy(
+            wep_logits, wep_target
+        )
+        return loss
+
+    @torch.no_grad()
+    def predict(self, window):
+        was_training = self.training
+        self.eval()
+        inputs, out = self._run_window(window)
+        ctrl_logits, wep_logits = self._heads(inputs, out)
+        controls = (torch.sigmoid(ctrl_logits)[0] > 0.5).cpu().numpy().astype(bool)
+        weapon = int(wep_logits[0].argmax().item())
+        if was_training:
+            self.train()
+        return controls, weapon
+
+    def trainable_parameters(self):
+        return [p for p in self.parameters() if p.requires_grad]
+
+    def save(self, out_dir):
+        import os
+
+        os.makedirs(out_dir, exist_ok=True)
+        self.model.save_pretrained(os.path.join(out_dir, "adapter"))
+        torch.save(
+            {
+                "control_head": self.control_head.state_dict(),
+                "weapon_head": self.weapon_head.state_dict(),
+            },
+            os.path.join(out_dir, "heads.pt"),
+        )

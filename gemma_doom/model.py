@@ -38,7 +38,11 @@ class GemmaDoomPolicy(nn.Module):
     ):
         super().__init__()
         self.proc = AutoProcessor.from_pretrained(model_id)
-        base = AutoModelForImageTextToText.from_pretrained(model_id, dtype=dtype)
+        base = AutoModelForImageTextToText.from_pretrained(
+            model_id, dtype=dtype, use_kernels=False, attn_implementation="sdpa"
+        )
+        base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        base.enable_input_require_grads()
         lora = LoraConfig(
             r=lora_rank,
             lora_alpha=lora_alpha,

@@ -1,0 +1,19 @@
+#!/usr/bin/expect -f
+# usage: runpod_exec.exp "<command>"  (command runs in the pod's default shell)
+set timeout 300
+set cmd [lindex $argv 0]
+spawn ssh -tt -o StrictHostKeyChecking=accept-new REDACTED_POD_ADDRESS
+expect {
+    "RUNPOD" {}
+    timeout { puts "\nRP_TIMEOUT_BANNER"; exit 1 }
+}
+sleep 2
+send "echo RP_SHELL_READY\r"
+expect "RP_SHELL_READY"
+expect "RP_SHELL_READY"
+send -- "$cmd\r"
+send "echo RP_CMD_DONE\r"
+expect "RP_CMD_DONE"
+expect "RP_CMD_DONE"
+send "exit\r"
+expect eof

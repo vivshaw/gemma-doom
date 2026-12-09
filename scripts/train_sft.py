@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--lora-rank", type=int, default=64)
     parser.add_argument("--eval-every", type=int, default=20)
     parser.add_argument("--eval-n", type=int, default=48)
+    parser.add_argument("--save-every", type=int, default=250)
     parser.add_argument("--out", default="checkpoints/gemma_sft_smoke")
     parser.add_argument("--device", default="mps")
     parser.add_argument("--seed", type=int, default=13)
@@ -65,6 +66,9 @@ def main():
                 flush=True,
             )
             policy.train()
+        if args.save_every and (i + 1) % args.save_every == 0:
+            policy.save(args.out)
+            print(f"  [checkpoint @ {i+1}] saved {args.out}", flush=True)
 
     majority = evaluate_action_metrics(majority_predict, [val_ds[j] for j in indices])
     print(f"majority on same subset: exact_match={majority['exact_match']:.3f}")

@@ -45,7 +45,8 @@ def main():
         assert (ablation in ("no_audio", "video_only")) == (wa.audio is None)
     print("ablation flags OK (no_text / no_audio / video_only)")
 
-    majority = evaluate_action_metrics(majority_predict, val)
+    val_windows = [val[i] for i in range(len(val))]
+    majority = evaluate_action_metrics(majority_predict, val_windows)
     print(f"\nmajority baseline (all-idle): exact_match={majority['exact_match']:.3f} "
           f"weapon_acc={majority['weapon_acc']:.3f}")
     print(f"  per-control recall: {majority['per_control_recall']}")

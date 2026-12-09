@@ -48,6 +48,9 @@ def main():
     order = rng.permutation(len(train_ds))[: args.steps]
     policy.train()
 
+    val_indices = [int(i) for i in np.linspace(0, len(val_ds) - 1, args.eval_n)]
+    val_windows = [val_ds[j] for j in val_indices]
+
     import queue
     import threading
 
@@ -91,9 +94,7 @@ def main():
             speed = done / (time.time() - t0)
             print(f"step {done:5d}/{args.steps} loss {np.mean(running[-10:]):.4f} ({speed:.2f} steps/s)", flush=True)
         if done % args.eval_every < args.batch or done >= args.steps:
-            indices = list(range(0, len(val_ds), max(1, len(val_ds) // args.eval_n)))[: args.eval_n]
-            subset = [val_ds[j] for j in indices]
-            metrics = evaluate_action_metrics(policy.predict, subset)
+            metrics = evaluate_action_metrics(policy.predict_batch, val_windows)
             print(
                 f"  [eval @ {done}] exact_match={metrics['exact_match']:.3f} "
                 f"weapon_acc={metrics['weapon_acc']:.3f} "
@@ -105,7 +106,7 @@ def main():
             policy.save(args.out)
             print(f"  [checkpoint @ {done}] saved {args.out}", flush=True)
 
-    majority = evaluate_action_metrics(majority_predict, [val_ds[j] for j in indices])
+    majority = evaluate_action_metrics(majority_predict, val_windows)
     print(f"majority on same subset: exact_match={majority['exact_match']:.3f}")
     policy.save(args.out)
     print(f"saved {args.out}")

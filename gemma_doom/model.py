@@ -114,16 +114,25 @@ class GemmaDoomPolicy(nn.Module):
 
     @torch.no_grad()
     def predict(self, window):
+        preds = self.predict_batch([window])
+        return preds[0]
+
+    @torch.no_grad()
+    def predict_batch(self, windows, batch=8):
         was_training = self.training
         self.eval()
-        inputs = self._collate([window])
-        out = self.backbone(**inputs, use_cache=False)
-        ctrl_logits, wep_logits = self._heads(inputs, out)
-        controls = (torch.sigmoid(ctrl_logits)[0] > 0.5).cpu().numpy().astype(bool)
-        weapon = int(wep_logits[0].argmax().item())
+        preds = []
+        for i in range(0, len(windows), batch):
+            chunk = windows[i : i + batch]
+            inputs = self._collate(chunk)
+            out = self.backbone(**inputs, use_cache=False)
+            ctrl_logits, wep_logits = self._heads(inputs, out)
+            controls = (torch.sigmoid(ctrl_logits) > 0.5).cpu().numpy().astype(bool)
+            weapons = wep_logits.argmax(dim=-1).cpu().numpy()
+            preds.extend(zip(controls, weapons.tolist()))
         if was_training:
             self.train()
-        return controls, weapon
+        return preds
 
     def trainable_parameters(self):
         return [p for p in self.parameters() if p.requires_grad]

@@ -20,24 +20,26 @@ CORPUS_CONTROL_RATES = {
 }
 
 
-def evaluate_action_metrics(predict_fn, dataset):
-    n = len(dataset)
+def evaluate_action_metrics(predict_batch_fn, windows, batch_size=8):
+    n = len(windows)
     exact = 0
     per_control_tp = np.zeros(len(CONTROL_ORDER), dtype=np.int64)
     per_control_pred = np.zeros(len(CONTROL_ORDER), dtype=np.int64)
     per_control_true = np.zeros(len(CONTROL_ORDER), dtype=np.int64)
     weapon_correct = 0
-    for i in range(n):
-        w = dataset[i]
-        pred_controls, pred_weapon = predict_fn(w)
-        pred_controls = np.asarray(pred_controls, dtype=bool)
-        if (pred_controls == w.target_controls).all() and int(pred_weapon) == w.target_weapon:
-            exact += 1
-        per_control_tp += pred_controls & w.target_controls
-        per_control_pred += pred_controls
-        per_control_true += w.target_controls
-        if int(pred_weapon) == w.target_weapon:
-            weapon_correct += 1
+    targets = [(np.asarray(w.target_controls, dtype=bool), int(w.target_weapon)) for w in windows]
+    for i in range(0, n, batch_size):
+        chunk = windows[i : i + batch_size]
+        preds = predict_batch_fn(chunk)
+        for pred, (tgt_controls, tgt_weapon) in zip(preds, targets[i : i + batch_size]):
+            pred_controls = np.asarray(pred[0], dtype=bool)
+            if (pred_controls == tgt_controls).all() and int(pred[1]) == tgt_weapon:
+                exact += 1
+            per_control_tp += pred_controls & tgt_controls
+            per_control_pred += pred_controls
+            per_control_true += tgt_controls
+            if int(pred[1]) == tgt_weapon:
+                weapon_correct += 1
     precision = np.divide(per_control_tp, per_control_pred, out=np.zeros_like(per_control_tp, dtype=float), where=per_control_pred > 0)
     recall = np.divide(per_control_tp, per_control_true, out=np.zeros_like(per_control_tp, dtype=float), where=per_control_true > 0)
     return {
@@ -49,8 +51,8 @@ def evaluate_action_metrics(predict_fn, dataset):
     }
 
 
-def majority_predict(window):
-    return np.zeros(len(CONTROL_ORDER), dtype=bool), 0
+def majority_predict(windows):
+    return [(np.zeros(len(CONTROL_ORDER), dtype=bool), 0) for _ in windows]
 
 
 def imitation_rollout(policy_fn, doom_game_path, doom_map="map01", doom_skill=4, max_steps=300, window=16, seed=13):

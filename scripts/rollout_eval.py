@@ -21,17 +21,18 @@ def main():
     parser.add_argument("--seeds", default="13,14,15")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--load-window", type=int, default=16)
+    parser.add_argument("--sample", action="store_true")
     args = parser.parse_args()
 
     policy = GemmaDoomPolicy(device=args.device)
     policy.load(args.ckpt)
-    print(f"loaded checkpoint {args.ckpt}")
+    print(f"loaded checkpoint {args.ckpt} (sample={args.sample})")
 
     wad = os.path.abspath(args.wad)
     results = []
     for seed in [int(s) for s in args.seeds.split(",")]:
         r = imitation_rollout(
-            policy.predict, wad, doom_map=args.map, doom_skill=args.skill,
+            lambda w: policy.predict(w, sample=args.sample), wad, doom_map=args.map, doom_skill=args.skill,
             max_steps=args.steps, window=args.load_window, seed=seed,
         )
         results.append(r)

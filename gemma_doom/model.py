@@ -113,12 +113,12 @@ class GemmaDoomPolicy(nn.Module):
         return self.train_prepared(inputs, ctrl_target, wep_target)
 
     @torch.no_grad()
-    def predict(self, window):
-        preds = self.predict_batch([window])
+    def predict(self, window, sample=False):
+        preds = self.predict_batch([window], sample=sample)
         return preds[0]
 
     @torch.no_grad()
-    def predict_batch(self, windows, batch=8):
+    def predict_batch(self, windows, batch=8, sample=False):
         was_training = self.training
         self.eval()
         preds = []
@@ -127,8 +127,17 @@ class GemmaDoomPolicy(nn.Module):
             inputs = self._collate(chunk)
             out = self.backbone(**inputs, use_cache=False)
             ctrl_logits, wep_logits = self._heads(inputs, out)
-            controls = (torch.sigmoid(ctrl_logits) > 0.5).cpu().numpy().astype(bool)
-            weapons = wep_logits.argmax(dim=-1).cpu().numpy()
+            probs = torch.sigmoid(ctrl_logits)
+            if sample:
+                controls = torch.bernoulli(probs)
+            else:
+                controls = (probs > 0.5)
+            controls = controls.cpu().numpy().astype(bool)
+            if sample:
+                weapons = torch.multinomial(torch.softmax(wep_logits, dim=-1), 1).squeeze(-1)
+            else:
+                weapons = wep_logits.argmax(dim=-1)
+            weapons = weapons.cpu().numpy()
             preds.extend(zip(controls, weapons.tolist()))
         if was_training:
             self.train()

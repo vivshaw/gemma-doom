@@ -27,6 +27,15 @@ def window_to_text(window):
     return "".join(parts)
 
 
+def _kernels_available():
+    try:
+        import kernels  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 class GemmaDoomPolicy(nn.Module):
     def __init__(
         self,
@@ -35,13 +44,17 @@ class GemmaDoomPolicy(nn.Module):
         lora_rank=64,
         lora_alpha=128,
         dtype=torch.bfloat16,
+        use_kernels=None,
     ):
         super().__init__()
         self.proc = AutoProcessor.from_pretrained(model_id)
+        if use_kernels is None:
+            use_kernels = _kernels_available()
         base = AutoModelForImageTextToText.from_pretrained(
             model_id,
             dtype=dtype,
-            use_kernels=False,
+            use_kernels=use_kernels,
+            allow_all_kernels=use_kernels,
             attn_implementation={"language_model": "sdpa", "vision_tower": "sdpa", "audio_tower": "eager"},
         )
         base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})

@@ -11,13 +11,26 @@ if [ -f .hf_token ]; then
   set +a
 fi
 
-echo "downloading model weights (16GB)..."
-python - <<'PYEOF'
-from huggingface_hub import snapshot_download
-p = snapshot_download("google/gemma-4-E4B-it")
-import os
-sz = sum(os.path.getsize(os.path.join(dp, f)) for dp, dn, fn in os.walk(p) for f in fn)
-print(f"model ready at {p} ({sz/1e9:.1f} GB)")
+echo "warmup load (kernels on, trust bypassed - resolves and caches hub kernels)..."
+python3 - <<'PYEOF'
+import torch
+torch.set_grad_enabled(False)
+import sys
+sys.path.insert(0, ".")
+from transformers import AutoModelForImageTextToText
+try:
+    import kernels
+    use_kernels = True
+except ImportError:
+    use_kernels = False
+m = AutoModelForImageTextToText.from_pretrained(
+    "google/gemma-4-E4B-it",
+    dtype=torch.bfloat16,
+    use_kernels=use_kernels,
+    allow_all_kernels=use_kernels,
+    attn_implementation={"language_model": "sdpa", "vision_tower": "sdpa", "audio_tower": "eager"},
+).to("cuda")
+print("WARM_OK kernels=%s" % use_kernels)
 PYEOF
 
 python -c "import torch; print('cuda:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"

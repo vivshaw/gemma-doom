@@ -43,15 +43,15 @@ The context is one long autoregressive episode transcript, env-in-loop (ReAct pa
 |---|---|---|
 | 0 | Harness, obs/action spec, CNN PPO baseline | DONE: PPO solves `simpler_basic` (~36k steps) and `basic` moving-target aiming (~450k steps); eval 10/10 kills on both, GIFs in `renders/` |
 | 1 | Demo replay pipeline + .lmp tic parser, SFT E4B (LoRA) on (obs -> action) | Held-out action acc >> majority; imitation rollouts beat random |
-| 2 | RL (PPO/GRPO) from SFT init on scenario ladder | Beats SFT init; modality ablations (+/- text, +/- audio) |
-| 3 | Full doom2 maps (train 01-15, test 16+), deathmatch vs built-in bots | Generalization; frag rate |
+| 2 | RL (PPO/GRPO) from SFT init on scenario ladder. **Prereq: batched rollout serving** (Phase 4's stack, 32-64 parallel ViZDoom envs against one policy server - naive single-env RL at ~2s/step is ~555 GPU-h/run; batched is ~15-30 GPU-h) | Beats SFT init; modality ablations (+/- text, +/- audio) |
+| 3 | Full doom2 maps (train 01-15, test 16+), deathmatch vs bots. Full-level RL is the expensive phase (hundreds of GPU-h post-farm); cheaper variant = scenario-RL transfer + level-scale eval | Generalization; frag rate |
 | 4 | Realtime ladder (see below) | Rung-by-rung gates |
 
 ## Phase 4: the realtime ladder
 
-Training never needs realtime (sync mode). This phase is about *playing live*:
+Training never needs realtime (sync mode). This phase is about *playing live* - and the same serving stack doubles as the Phase 2 RL rollout farm (a policy server that 32-64 envs query): built once, two customers.
 
-1. **Playback "realtime"** (free, works today): record a trained policy's episode in sync mode, replay frames at game speed. `scripts/eval_checkpoint.py` GIFs already render at tic-accurate duration.
+1. **Playback "realtime"** (free, works today): record a trained policy's episode in sync mode, replay frames at game speed. `scripts/play_ppo_cnn.py` GIFs already render at tic-accurate duration.
 2. **True realtime serving**: each decision step prefills only the new obs tokens (~300) + reads the control head - budget 114ms/step at skip=4 (8.75 decisions/sec), 227ms at skip=8. Achievable on one GPU or the M5 Max via MLX with quantized weights. Gate: sustained >= 4.4 decisions/sec wall-clock with obs token budget <= ~350/step.
    - **The real constraint is context semantics, not just growth** (~2.6k tokens/sec of game time). KV caches are exactly valid only for strictly append-only contexts: with full-causal attention, evicting old tokens leaves stale query vectors in the retained region (each token's hidden state was computed attending to the evicted keys), so a sliding window + cache eviction is NOT equivalent to recomputing the fresh 16-step window. And a growing context is out-of-distribution for a model trained on fixed 16-step windows. Honest options for Phase 4: (a) train with longer/growing contexts or a compressed memory token so serving matches training, (b) recompute the 16-step window per step and optimize only the CPU side (processor/tower feature reuse), (c) accept cache-eviction as an approximation and *measure* the prediction drift vs fresh recompute on a trained model before trusting it.
    - Levers: fewer vision tokens (low-res frames), audio every k-th step only, terse status line, skip=8.

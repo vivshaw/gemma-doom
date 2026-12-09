@@ -2,6 +2,9 @@
 set -e
 cd "$(dirname "$0")/.."
 
+export HF_HOME=/workspace/.hf
+mkdir -p "$HF_HOME"
+
 echo "installing deps (from pyproject.toml - single source of truth)..."
 pip install -q -e .
 

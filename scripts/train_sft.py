@@ -103,8 +103,9 @@ def main():
             )
             policy.train()
         if args.save_every and (done % args.save_every < args.batch or done >= args.steps):
-            policy.save(args.out)
-            print(f"  [checkpoint @ {done}] saved {args.out}", flush=True)
+            target = args.out if done >= args.steps else f"{args.out}_step{done}"
+            policy.save(target)
+            print(f"  [checkpoint @ {done}] saved {target}", flush=True)
 
     majority = evaluate_action_metrics(majority_predict, val_windows)
     print(f"majority on same subset: exact_match={majority['exact_match']:.3f}")

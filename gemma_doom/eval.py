@@ -91,9 +91,17 @@ def imitation_rollout(policy_fn, doom_game_path, doom_map="map01", doom_skill=4,
             statuses.pop(0)
             past_actions.pop(0)
 
+        audio_history = 9
+        trailing = []
+        for k in range(len(audios)):
+            lo = max(0, k - audio_history + 1)
+            chunk = audios[lo : k + 1]
+            merged = chunk[0] if len(chunk) == 1 else np.concatenate(chunk, axis=0)
+            trailing.append(resample_mono(merged))
+
         w = Window(
             frames=np.stack(frames),
-            audio=np.stack([resample_mono(a) for a in audios]) if audios else None,
+            audio=trailing if trailing else None,
             statuses=list(statuses),
             past_actions=list(past_actions),
             target_controls=np.zeros(len(CONTROL_ORDER), dtype=bool),

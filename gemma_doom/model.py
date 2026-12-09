@@ -149,3 +149,16 @@ class GemmaDoomPolicy(nn.Module):
             },
             os.path.join(out_dir, "heads.pt"),
         )
+
+    def load(self, in_dir):
+        import os
+        from pathlib import Path
+
+        from peft.utils import set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        adapter_path = Path(in_dir) / "adapter" / "adapter_model.safetensors"
+        set_peft_model_state_dict(self.model, load_file(str(adapter_path)))
+        heads = torch.load(Path(in_dir) / "heads.pt", map_location="cpu", weights_only=True)
+        self.control_head.load_state_dict(heads["control_head"])
+        self.weapon_head.load_state_dict(heads["weapon_head"])

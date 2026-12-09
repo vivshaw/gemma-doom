@@ -39,7 +39,10 @@ class GemmaDoomPolicy(nn.Module):
         super().__init__()
         self.proc = AutoProcessor.from_pretrained(model_id)
         base = AutoModelForImageTextToText.from_pretrained(
-            model_id, dtype=dtype, use_kernels=False, attn_implementation="sdpa"
+            model_id,
+            dtype=dtype,
+            use_kernels=False,
+            attn_implementation={"language_model": "sdpa", "vision_tower": "sdpa", "audio_tower": "eager"},
         )
         base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         base.enable_input_require_grads()

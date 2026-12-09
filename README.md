@@ -47,6 +47,10 @@ The context is one long autoregressive episode transcript, env-in-loop (ReAct pa
 | 3 | Full doom2 maps (train 01-15, test 16+), deathmatch vs built-in bots | Generalization; frag rate |
 | 4 | Realtime ladder (see below) | Rung-by-rung gates |
 
+## A/B policy
+
+Component and architecture changes (memory tokens, growing contexts, modality ablations) are judged by the scoreboard: aggregate A/B on the gate metrics / level completion / kills. Mechanism probes (representation probing, synthetic memory tasks) are deliberately deferred - only built if an A/B result is ambiguous AND a design decision needs the attribution.
+
 ## Phase 4: the realtime ladder
 
 Training never needs realtime (sync mode). This phase is about *playing live*:

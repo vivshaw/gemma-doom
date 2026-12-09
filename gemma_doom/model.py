@@ -38,6 +38,7 @@ class GemmaDoomPolicy(nn.Module):
         lora_alpha=128,
         dtype=torch.bfloat16,
         use_kernels=None,
+        use_gradient_checkpointing=False,
     ):
         super().__init__()
         if use_kernels is None:
@@ -50,8 +51,9 @@ class GemmaDoomPolicy(nn.Module):
             allow_all_kernels=use_kernels,
             attn_implementation={"language_model": "sdpa", "vision_tower": "sdpa", "audio_tower": "eager"},
         )
-        base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-        base.enable_input_require_grads()
+        if use_gradient_checkpointing:
+            base.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+            base.enable_input_require_grads()
         lora = LoraConfig(
             r=lora_rank,
             lora_alpha=lora_alpha,
@@ -75,21 +77,27 @@ class GemmaDoomPolicy(nn.Module):
         h_last = h[torch.arange(h.shape[0], device=h.device), idx].float()
         return self.control_head(h_last), self.weapon_head(h_last)
 
-    def _run_window(self, window):
-        text = window_to_text(window)
-        images = [Image.fromarray(f) for f in window.frames]
-        audio = window.audio if window.audio is not None else None
-        inputs = self.proc(text=text, images=images, audio=audio, return_tensors="pt")
-        inputs = {k: v.to(self.target_device) for k, v in inputs.items()}
-        out = self.model(**inputs, output_hidden_states=True)
-        return inputs, out
+    def _collate(self, windows):
+        texts = [window_to_text(w) for w in windows]
+        has_audio = any(w.audio is not None for w in windows)
+        images = [[Image.fromarray(f) for f in w.frames] for w in windows]
+        if has_audio:
+            max_len = max(len(a) for w in windows if w.audio for a in w.audio)
+            audio = [[np.pad(a, (0, max_len - len(a))) if len(a) < max_len else a for a in w.audio] for w in windows]
+        else:
+            audio = None
+        inputs = self.proc(text=texts, images=images, audio=audio, return_tensors="pt", padding=True)
+        return {k: v.to(self.target_device) for k, v in inputs.items()}
 
-    def train_step(self, window):
+    def train_batch(self, windows):
         ctrl_target = torch.tensor(
-            [np.asarray(window.target_controls)], dtype=torch.float32, device=self.target_device
+            np.array([np.asarray(w.target_controls) for w in windows]),
+            dtype=torch.float32,
+            device=self.target_device,
         )
-        wep_target = torch.tensor([window.target_weapon], dtype=torch.long, device=self.target_device)
-        inputs, out = self._run_window(window)
+        wep_target = torch.tensor([w.target_weapon for w in windows], dtype=torch.long, device=self.target_device)
+        inputs = self._collate(windows)
+        out = self.model(**inputs, output_hidden_states=True)
         ctrl_logits, wep_logits = self._heads(inputs, out)
         loss = F.binary_cross_entropy_with_logits(ctrl_logits, ctrl_target) + F.cross_entropy(
             wep_logits, wep_target
@@ -100,7 +108,8 @@ class GemmaDoomPolicy(nn.Module):
     def predict(self, window):
         was_training = self.training
         self.eval()
-        inputs, out = self._run_window(window)
+        inputs = self._collate([window])
+        out = self.model(**inputs, output_hidden_states=True)
         ctrl_logits, wep_logits = self._heads(inputs, out)
         controls = (torch.sigmoid(ctrl_logits)[0] > 0.5).cpu().numpy().astype(bool)
         weapon = int(wep_logits[0].argmax().item())

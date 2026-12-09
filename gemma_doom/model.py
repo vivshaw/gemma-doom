@@ -90,7 +90,7 @@ class GemmaDoomPolicy(nn.Module):
         inputs = self.proc(text=texts, images=images, audio=audio, return_tensors="pt", padding=True)
         return {k: v.to(self.target_device) for k, v in inputs.items()}
 
-    def train_batch(self, windows):
+    def prepare_batch(self, windows):
         ctrl_target = torch.tensor(
             np.array([np.asarray(w.target_controls) for w in windows]),
             dtype=torch.float32,
@@ -98,12 +98,19 @@ class GemmaDoomPolicy(nn.Module):
         )
         wep_target = torch.tensor([w.target_weapon for w in windows], dtype=torch.long, device=self.target_device)
         inputs = self._collate(windows)
+        return inputs, ctrl_target, wep_target
+
+    def train_prepared(self, inputs, ctrl_target, wep_target):
         out = self.backbone(**inputs, use_cache=False)
         ctrl_logits, wep_logits = self._heads(inputs, out)
         loss = F.binary_cross_entropy_with_logits(ctrl_logits, ctrl_target) + F.cross_entropy(
             wep_logits, wep_target
         )
         return loss
+
+    def train_batch(self, windows):
+        inputs, ctrl_target, wep_target = self.prepare_batch(windows)
+        return self.train_prepared(inputs, ctrl_target, wep_target)
 
     @torch.no_grad()
     def predict(self, window):

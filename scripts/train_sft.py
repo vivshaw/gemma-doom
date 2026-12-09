@@ -47,15 +47,39 @@ def main():
     optimizer = torch.optim.AdamW(policy.trainable_parameters(), lr=args.lr)
     order = rng.permutation(len(train_ds))[: args.steps]
     policy.train()
+
+    import queue
+    import threading
+
+    def producer(q):
+        i = 0
+        while i < len(order):
+            batch_idx = order[i : i + args.batch]
+            i += len(batch_idx)
+            windows = [train_ds[int(j)] for j in batch_idx]
+            try:
+                prepared = policy.prepare_batch(windows)
+            except Exception as e:
+                q.put(e)
+                return
+            q.put((windows, prepared))
+        q.put(None)
+
+    prefetch = queue.Queue(maxsize=3)
+    thread = threading.Thread(target=producer, args=(prefetch,), daemon=True)
+    thread.start()
+
     t0 = time.time()
     running = []
     done = 0
-    i = 0
-    while done < args.steps:
-        batch_idx = order[i : i + args.batch]
-        i += len(batch_idx)
-        windows = [train_ds[int(j)] for j in batch_idx]
-        loss = policy.train_batch(windows) / args.accum
+    while True:
+        item = prefetch.get()
+        if item is None:
+            break
+        if isinstance(item, Exception):
+            raise item
+        windows, (inputs, ctrl_target, wep_target) = item
+        loss = policy.train_prepared(inputs, ctrl_target, wep_target) / args.accum
         loss.backward()
         running.append(float(loss.detach().item()) * args.accum)
         done += len(windows)

@@ -44,11 +44,29 @@ class ShardCache:
         self.entries = OrderedDict()
         self.bytes = 0
 
+    def _open_npy(self, shard):
+        d = Path(str(shard) + ".d")
+        if not d.is_dir():
+            return None
+        arrays = {}
+        for key in SHARD_ARRAYS:
+            path = d / f"{key}.npy"
+            if not path.exists():
+                return None
+            if key in ("frames", "audio"):
+                arrays[key] = np.load(path, mmap_mode="r")
+            else:
+                arrays[key] = np.load(path)
+        return arrays
+
     def get(self, shard):
         shard = str(shard)
         if shard in self.entries:
             self.entries.move_to_end(shard)
             return self.entries[shard]
+        mmap_arrays = self._open_npy(shard)
+        if mmap_arrays is not None:
+            return mmap_arrays
         z = np.load(shard, allow_pickle=False)
         arrays = {k: z[k] for k in SHARD_ARRAYS}
         size = arrays["frames"].nbytes + arrays["audio"].nbytes

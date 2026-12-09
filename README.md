@@ -47,9 +47,13 @@ The context is one long autoregressive episode transcript, env-in-loop (ReAct pa
 | 3 | Full doom2 maps (train 01-15, test 16+), deathmatch vs bots. Full-level RL is the expensive phase (hundreds of GPU-h post-farm); cheaper variant = scenario-RL transfer + level-scale eval | Generalization; frag rate |
 | 4 | Realtime ladder (see below) | Rung-by-rung gates |
 
+## Phase 2: RL and the rollout farm
+
+RL needs ~1M+ env steps; naive single-env rollouts at ~2s/step (batch-1 forward, serial CPU prep, no KV reuse) cost ~555 GPU-h/run. The prerequisite is a **batched rollout serving stack**: 32-64 headless ViZDoom instances (cheap: tens of MB, thousands of tics/s) querying one policy server - batched forwards amortize the 16GB weight read, incremental KV (Phase 4's context design) cuts per-step prefill from 5.4k to ~350 tokens, and scenario RL can use shorter windows (8 steps). Together: ~15-30 GPU-h per Phase 2 run. Phase 4's realtime demo reuses this same server at single-env fan-out under latency budgets.
+
 ## Phase 4: the realtime ladder
 
-Training never needs realtime (sync mode). This phase is about *playing live* - and the same serving stack doubles as the Phase 2 RL rollout farm (a policy server that 32-64 envs query): built once, two customers.
+Playing *live* (reuses the Phase 2 rollout serving stack at single-env fan-out):
 
 1. **Playback "realtime"** (free, works today): record a trained policy's episode in sync mode, replay frames at game speed. `scripts/play_ppo_cnn.py` GIFs already render at tic-accurate duration.
 2. **True realtime serving**: each decision step prefills only the new obs tokens (~300) + reads the control head - budget 114ms/step at skip=4 (8.75 decisions/sec), 227ms at skip=8. Achievable on one GPU or the M5 Max via MLX with quantized weights. Gate: sustained >= 4.4 decisions/sec wall-clock with obs token budget <= ~350/step.

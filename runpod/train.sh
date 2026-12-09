@@ -1,6 +1,7 @@
 #!/bin/bash
 set -e
 export HF_HOME=/workspace/.hf
+export HF_HUB_OFFLINE=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 cd "$(dirname "$0")/.."
 OUT=${1:-/workspace/runs/sft_run2}

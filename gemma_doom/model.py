@@ -62,6 +62,7 @@ class GemmaDoomPolicy(nn.Module):
             target_modules=LORA_TARGETS,
         )
         self.model = get_peft_model(base, lora)
+        self.backbone = self.model.base_model.model.model
         self.model.print_trainable_parameters()
         self.control_head = nn.Sequential(nn.Linear(HIDDEN, 512), nn.GELU(), nn.Linear(512, N_CONTROLS))
         self.weapon_head = nn.Sequential(nn.Linear(HIDDEN, 512), nn.GELU(), nn.Linear(512, N_WEAPON_CLASSES))
@@ -71,7 +72,7 @@ class GemmaDoomPolicy(nn.Module):
         self.weapon_head.float()
 
     def _heads(self, inputs, out):
-        h = out.hidden_states[-1]
+        h = out.last_hidden_state if hasattr(out, "last_hidden_state") else out[0]
         am = inputs["attention_mask"]
         idx = am.sum(dim=1) - 1
         h_last = h[torch.arange(h.shape[0], device=h.device), idx].float()
@@ -97,7 +98,7 @@ class GemmaDoomPolicy(nn.Module):
         )
         wep_target = torch.tensor([w.target_weapon for w in windows], dtype=torch.long, device=self.target_device)
         inputs = self._collate(windows)
-        out = self.model(**inputs, output_hidden_states=True)
+        out = self.backbone(**inputs, use_cache=False)
         ctrl_logits, wep_logits = self._heads(inputs, out)
         loss = F.binary_cross_entropy_with_logits(ctrl_logits, ctrl_target) + F.cross_entropy(
             wep_logits, wep_target
@@ -109,7 +110,7 @@ class GemmaDoomPolicy(nn.Module):
         was_training = self.training
         self.eval()
         inputs = self._collate([window])
-        out = self.model(**inputs, output_hidden_states=True)
+        out = self.backbone(**inputs, use_cache=False)
         ctrl_logits, wep_logits = self._heads(inputs, out)
         controls = (torch.sigmoid(ctrl_logits)[0] > 0.5).cpu().numpy().astype(bool)
         weapon = int(wep_logits[0].argmax().item())

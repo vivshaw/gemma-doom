@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -27,15 +29,6 @@ def window_to_text(window):
     return "".join(parts)
 
 
-def _kernels_available():
-    try:
-        import kernels  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 class GemmaDoomPolicy(nn.Module):
     def __init__(
         self,
@@ -47,9 +40,9 @@ class GemmaDoomPolicy(nn.Module):
         use_kernels=None,
     ):
         super().__init__()
-        self.proc = AutoProcessor.from_pretrained(model_id)
         if use_kernels is None:
-            use_kernels = _kernels_available()
+            use_kernels = os.environ.get("GD_USE_KERNELS", "1") != "0"
+        self.proc = AutoProcessor.from_pretrained(model_id)
         base = AutoModelForImageTextToText.from_pretrained(
             model_id,
             dtype=dtype,

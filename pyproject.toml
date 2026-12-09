@@ -10,6 +10,10 @@ dependencies = [
     "pillow",
     "imageio",
     "torch",
+    "transformers",
+    "peft",
+    "accelerate",
+    "kernels>=0.18.2,<0.19.0",
 ]
 
 [build-system]

@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 echo "installing deps..."
-pip install -q transformers peft accelerate numpy pillow vizdoom
+pip install -q "transformers" "peft" "accelerate" "numpy" "pillow" "vizdoom" "kernels>=0.18.2,<0.19.0"
 
 if [ -f .hf_token ]; then
   set -a

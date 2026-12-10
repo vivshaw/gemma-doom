@@ -3,6 +3,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 export HF_HOME=/workspace/.hf
+export HF_HUB_OFFLINE=0
 mkdir -p "$HF_HOME"
 
 echo "installing deps (from pyproject.toml - single source of truth)..."

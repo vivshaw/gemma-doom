@@ -1,8 +1,13 @@
 #!/usr/bin/expect -f
-# usage: runpod_exec.exp "<command>"  (command runs in the pod's default shell)
+# usage: runpod/exec.exp "<command>"  (command runs in the pod's default shell)
+# pod address comes from runpod/pod.conf (gitignored) or $GD_POD
 set timeout 300
 set cmd [lindex $argv 0]
-spawn ssh -tt -o StrictHostKeyChecking=accept-new REDACTED_POD_ADDRESS
+set conf [open [file join [file dirname $argv0] "pod.conf"] r]
+set pod [string trim [read $conf]]
+close $conf
+if {$pod eq ""} { set pod $env(GD_POD) }
+spawn ssh -tt -o StrictHostKeyChecking=accept-new $pod
 expect {
     "RUNPOD" {}
     timeout { puts "\nRP_TIMEOUT_BANNER"; exit 1 }

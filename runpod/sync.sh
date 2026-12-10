@@ -5,9 +5,8 @@ set -e
 cd /workspace/gemma-doom
 if [ ! -d .git ]; then
   git init -q
-  git remote add origin git@github.com:vivshaw/gemma-doom.git
+  git remote add origin https://github.com/vivshaw/gemma-doom.git
 fi
-git config core.sshCommand "ssh -i /workspace/.gd_deploy_key -o StrictHostKeyChecking=accept-new"
 git fetch -q origin
 git reset -q --hard origin/main
 git clean -qfd -e data_analog -e sft -e sft_w8 -e demos -e doom2.wad -e _vizdoom.ini -e checkpoints -e renders

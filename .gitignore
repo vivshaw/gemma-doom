@@ -17,3 +17,4 @@ data_analog/
 scripts/fetch_demos.py
 sft/
 sft_w8/
+runpod/pod.conf
